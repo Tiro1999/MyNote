@@ -53,7 +53,9 @@
         "defaultMode":"acceptEdits",
         "additionalDirectories": []
     },
-    "env":{},
+    "env":{
+        "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
+    },
     "hooks":{},
     "language": "en, de",
     "respectGitignore": true
