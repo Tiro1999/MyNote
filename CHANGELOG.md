@@ -4,10 +4,12 @@
 
 ---
 
-coming soon
+v0.3.0
 
 - Add Headline links
 - Add Web Hyperlink
+- Security Patches
+- Vulnerability scanner split release and dev
 
 ---
 
