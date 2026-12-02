@@ -32,6 +32,7 @@ const main = vi.hoisted(() => ({
   hasPendingWrites: vi.fn(() => false),
   pendingWrites: vi.fn(() => Promise.resolve()),
   registerFileIpc: vi.fn(),
+  registerClipboardIpc: vi.fn(),
   registerSettingsIpc: vi.fn(),
   registerUpdatesIpc: vi.fn(),
   checkForUpdatesIfEnabled: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('./files/atomicWrite', () => ({
   pendingWrites: main.pendingWrites
 }))
 vi.mock('./files/files', () => ({ registerFileIpc: main.registerFileIpc }))
+vi.mock('./clipboard/clipboard', () => ({ registerClipboardIpc: main.registerClipboardIpc }))
 vi.mock('./settings/settings', () => ({ registerSettingsIpc: main.registerSettingsIpc }))
 vi.mock('./finance/xlsx', () => ({ registerXlsxIpc: main.registerXlsxIpc }))
 vi.mock('./window/mainWindow', () => ({ createMainWindow: main.createMainWindow }))
@@ -88,6 +90,7 @@ describe('startup', () => {
     expect(main.registerSettingsIpc).toHaveBeenCalledWith(main.checkForUpdatesIfEnabled)
     const order = [
       main.registerFileIpc,
+      main.registerClipboardIpc,
       main.registerSettingsIpc,
       main.registerUpdatesIpc,
       main.registerXlsxIpc,

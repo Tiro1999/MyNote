@@ -3,6 +3,7 @@ import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { APP_ID } from '@shared/app'
 import { FEATURE_FINANCE } from '@shared/features'
 import { createLogger } from '@shared/log'
+import { registerClipboardIpc } from './clipboard/clipboard'
 import { hasPendingWrites, pendingWrites } from './files/atomicWrite'
 import { registerFileIpc } from './files/files'
 import { registerXlsxIpc } from './finance/xlsx'
@@ -54,6 +55,7 @@ if (!app.requestSingleInstanceLock()) {
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
 
     registerFileIpc()
+    registerClipboardIpc()
     registerSettingsIpc(checkForUpdatesIfEnabled)
     registerUpdatesIpc()
     if (FEATURE_FINANCE) registerXlsxIpc()
