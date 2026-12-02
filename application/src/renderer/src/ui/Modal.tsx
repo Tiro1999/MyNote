@@ -66,6 +66,7 @@ export function Modal({
         // A press that starts in the panel, e.g. a text selection, never closes the modal
         if (pressedOnBackdrop.current && e.target === e.currentTarget) onClose()
       }}
+      onMouseUp={stopPropagation}
       onDoubleClick={stopPropagation}
       onContextMenu={stopPropagation}
       onWheel={stopPropagation}
