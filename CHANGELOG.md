@@ -4,6 +4,13 @@
 
 ---
 
+coming soon
+
+- Add Headline links
+- Add Web Hyperlink
+
+---
+
 v0.2.0
 
 - fix dependency vulnerabilities of packages
