@@ -33,17 +33,37 @@ The files keep the spelling of v0.1.x. The [glossary](../../glossar.md) maps eac
 | `pageId`, `elements` | id of the chapter or page that owns the canvas, its canvas elements |
 | `textbox` (element `type`), `zIndex` | Text box, its stacking order |
 | `callout`, `tocBlock`, `pageHierarchyBlock` | Callout, Table of contents, Page hierarchy |
+| `id` on `heading`, `data-heading-id` | Heading id |
+| `href` of the `link` mark | Web link, Heading link, Text box link |
 | `financeLedger`, `financeStats`, `ledgerId` | Ledger block, Statistics block, the ledger a block is bound to |
 | `accountId`, `categoryPath`, `referenceLink` | Account, Category, Receipt link (ledger CSV columns) |
 
 For a chapter note the `pageId` of its `page.json` is the chapter's `id`.
 
+## Links and heading ids
+
+A hyperlink is the mark `link` with an `href` in a text box's `content`. The app writes three forms:
+
+| Link | `href` | Target |
+|---|---|---|
+| Web link | `https://…`, `http://…` or `mailto:…` | an external address; opens after a confirmation |
+| Heading link | `mynote://heading/<headingId>?page=<kind>:<contentId>&box=<textBoxId>` | a heading in a text box of a chapter note or page |
+| Text box link | `mynote://box/<textBoxId>?page=<kind>:<contentId>` | a whole text box |
+
+- `kind` is `section` (the chapter note; `contentId` is the chapter id) or `page`. `headingId`, `contentId` and `textBoxId` match the id pattern `/^[A-Za-z0-9_-]{1,64}$/`. `&box=<textBoxId>` is left out when the text box id does not match it.
+- A link names ids only, never a position, so moving or resizing a text box never breaks it. Both forms carry the page, and a heading link its text box as well; a click looks for a heading in that text box first, then in the other text boxes of that page, then on every other page of the notebook folder ([navigation](../renderer/navigation/navigation.md)).
+- The text forms are persisted names and never change once released. An `href` the editor does not accept (another scheme, a malformed `mynote://` text) stays in the file unchanged and is drawn with an empty address.
+- **Heading id.** The attribute `id` of the node `heading`, in HTML `data-heading-id`. A heading is saved with `"id": null` by default, until "Copy heading link" gives it an id; opening a page never assigns ids, so a page is not rewritten by opening it. A stored value that does not match the id pattern is ignored by every reader and replaced on the next copy.
+- No new node or mark type exists for links. A heading attribute and an `href` value are plain data, so the content check does not lock a text box that holds them.
+- **Opened in v0.2.0.** v0.2.0 has no heading attribute `id`, so it drops the heading ids on load. Any edit of a text box in v0.2.0 saves that box without heading ids, and every heading link into it then ends in "Heading not found."; text box links keep working. v0.2.0 draws an internal link with `href=""`, so copying it inside v0.2.0 stores an empty `href`.
+
+Known limits: a link to a local file or folder is not supported; a heading dragged into another text box of the same page loses its id (cut and paste keeps it); changing the level of several headings at once drops their ids.
+
 ## Legacy nodes
 
 Pages written by v0.1.x load as they are. These parts are loaded and kept; MyNote does not create them:
 
-- `templateLink`, an inline node with `kind`, `targetId` and `label`. It stays registered so the page does not load empty. A link of kind `page` opens the page; one of kind `heading` does nothing.
-- The `id` attribute of a heading. The heading has no such attribute, so it is dropped on load.
+- `templateLink`, an inline node with `kind`, `targetId` and `label`. It stays registered so the page does not load empty. A link of kind `page` opens the page; one of kind `heading` does nothing. The heading `id` that v0.1.x wrote is not legacy: it is the current [heading id](#links-and-heading-ids) and loads with the page.
 - Canvas elements of type `image` and `file` (with an `assetPath` below an `assets/` folder). They are never drawn and the folder is never read, but the element stays in `page.json` and is saved with it.
 - Unknown fields on notebooks, chapters, pages, the page content and its elements.
 

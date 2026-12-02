@@ -11,8 +11,8 @@ Code paths without a prefix are relative to `application/src/renderer/src`.
 | `EditorFeature` | [`editor/feature.ts`](../../../../application/src/renderer/src/editor/feature.ts) | `{ name, extensions, slashItems }`: what one feature adds |
 | `SlashItem` | same file | One slash menu entry: `id`, `title`, `description`, `icon`, `keywords`, `run(editor, range)` |
 | `filterSlashItems` | same file | Keeps the items whose title or a keyword contains the query |
-| `buildExtensions(features)` | [`editor/extensions.ts`](../../../../application/src/renderer/src/editor/extensions.ts) | Base editor, table rows and cells, legacy nodes, link guard, `SlashCommand` (items of all features), then the extensions of all features |
-| `coreBlocks` | [`editor/blocks/index.ts`](../../../../application/src/renderer/src/editor/blocks/index.ts) | The editor's own feature: callout, table of contents, page hierarchy, table |
+| `buildExtensions(features)` | [`editor/extensions.ts`](../../../../application/src/renderer/src/editor/extensions.ts) | Base editor (StarterKit with the link check `isLinkHref`), text align, table rows and cells, legacy nodes, heading id, link guard, hyperlink keys, `SlashCommand` (items of all features), then the extensions of all features |
+| `coreBlocks` | [`editor/blocks/index.ts`](../../../../application/src/renderer/src/editor/blocks/index.ts) | The editor's own feature: callout, table of contents, page hierarchy, table and the slash item `Hyperlink` |
 | `financeFeature`, `financePlaceholderFeature` | [`finance/feature.ts`](../../../../application/src/renderer/src/finance/feature.ts), [`finance/nodes.ts`](../../../../application/src/renderer/src/finance/nodes.ts) | The finance blocks with or without their UI |
 | `editorFeatures` | [`app/editorFeatures.ts`](../../../../application/src/renderer/src/app/editorFeatures.ts) | The list the app uses; the only place that knows both sides |
 
@@ -28,7 +28,7 @@ The editor never imports finance. `editorFeatures` is `[coreBlocks, financeFeatu
 2. Export its slash item next to it; `run` replaces the typed `/query` range, usually with `replaceRangeWith(editor, range, content)`.
 3. Put its styles in `<name>.css` next to the block and import the file from the block.
 4. Add the node to `coreBlocks.extensions` and the item to `coreBlocks.slashItems`. A block of another module is that module's own `EditorFeature`, exported from its barrel and added to `editorFeatures`.
-5. Run the tests: `app/editorFeatures.test.ts` and `app/schema.test.ts` check that slash item ids and extension names are unique and that every slash item inserts only node types the schema registers.
+5. Run the tests: `app/editorFeatures.test.ts` and `app/schema.test.ts` check that slash item ids and extension names are unique and that every slash item inserts only node types the schema registers (the item `hyperlink` inserts none: it opens the hyperlink menu).
 6. Add the new terms to [`glossar.md`](../../../glossar.md).
 
 A block whose content is computed on render is an atom with a plain DOM view: see [live blocks](live-blocks.md). The table has its own page: [table](table.md).
@@ -54,7 +54,7 @@ A finance-off build keeps the stored nodes: the page loads, every attribute roun
 
 ## Legacy nodes
 
-`legacyNodes` (`editor/blocks/legacy.ts`) registers `templateLink` (attrs `kind`, `targetId`, `label`) because v0.1.x pages contain it. It is load-only: a click opens the page for kind `page`, kind `heading` does nothing. Never remove a registered node type: every text box that holds it would turn read-only. A heading `id` attribute that old pages carry is dropped on load; nothing reads it.
+`legacyNodes` (`editor/blocks/legacy.ts`) registers `templateLink` (attrs `kind`, `targetId`, `label`) because v0.1.x pages contain it. It is load-only: a click opens the page for kind `page`, kind `heading` does nothing. Never remove a registered node type: every text box that holds it would turn read-only. The heading `id` attribute that old pages carry is not legacy: `HeadingId` keeps it (see [Links](#links)).
 
 ## CSS next to the block
 
@@ -75,11 +75,17 @@ Items come from `buildExtensions`, in feature order. `SlashCommand` (`editor/sla
 
 ## Links
 
-![Links: popover, link guard, allowlist, confirmation, window.open, main allowlist, browser or clipboard](links.drawio.svg)
+![Links: hyperlink menu, link guard, internal jump or web allowlist, confirmation, window.open, main allowlist, browser or clipboard](links.drawio.svg)
 
-- **Create.** `LinkPopover` takes URLs only. `applyLinkInput` removes the link for an empty input, rejects an input outside the allowlist with "Enter a web address or a mailto: link." and changes nothing, and otherwise runs `extendMarkRange('link').setLink({ href })`, so a caret inside a link edits the whole link. A link takes a URL only.
+A hyperlink is the mark `link`. Its `href` is a web address or an internal link; the jump of an internal link is described in [navigation](../navigation/navigation.md).
+
+- **Create.** One hyperlink menu (`HyperlinkMenu`, logic in `hyperlinkForm.ts`) with the tabs Web and Internal, a Label and a Target. It opens at the caret from the toolbar 🔗, `Mod-k` (`HyperlinkKeys`; Ctrl+K, ⌘K), the slash item `Hyperlink` and the entry "Hyperlink…" of the text box menu. With the caret on a link it edits that link; Remove, or a blank target, removes the link and keeps the text. `applyHyperlink` rejects a web target outside the allowlist with "Enter a web address or a mailto: link.", an internal target that `parseInternalLink` does not accept with "Paste a heading or text box link: right-click a heading or a text box and choose Copy …" and a missing label with "Enter a label."; each changes nothing. An unchanged label keeps the text and its other marks, a new label replaces the linked text.
+- **Copy.** A right-click in a text box opens the text box menu (`openTextBoxMenu`): "Hyperlink…", "Open link", "Remove link", "Copy heading link", "Copy text box link", with the shortcut in light grey. "Copy heading link" first gives the heading an id if it has no usable one (`ensureHeadingId`, an edit of the text box that is saved but kept out of the undo history). Both copy actions write the clipboard through main (`copyText`, channel `clipboard:writeText`), remember the link and its text for the Internal tab and show a toast. The table keeps its own menu on a cell.
+- **Heading id.** `HeadingId` adds the attribute `id` to `heading` (HTML `data-heading-id`, `null` by default). `headingIdPlugin` keeps ids unique per open page: a pasted heading keeps its id only if no heading on the page has it, a copy by paste, drag-copy or split gets no id while the original keeps it, and `revealHeading` flashes a heading with a node decoration. See the glossary row Heading id.
 - **Guard.** `linkGuard` listens to the DOM `click` and to the middle button's `auxclick`, because ProseMirror's `handleClick` runs on `mouseup` and cannot stop a native navigation. It calls `preventDefault` and passes the `href` as written to `useLinkStore.requestOpen`, in editable and read-only boxes. `buildExtensions` sets the link's `openOnClick: false`.
+- **Internal or web.** `requestOpen` asks `parseInternalLink` first. An internal link calls `jumpTo` of the navigation store and goes no further: no dialog, no `window.open`, no main process. Anything else is a web link and takes the path below.
 - **Allowlist.** `requestOpen` normalizes the input (leading and trailing whitespace is trimmed, no scheme: `https://`) and checks `isAllowedExternalUrl` from `application/src/shared/links.ts`: only `http:`, `https:` and `mailto:`. Whitespace, control characters and backslashes inside the address are rejected, so the dialog shows exactly the address that opens (the URL parser drops tabs and newlines and reads `\` as `/`). A blocked link shows the error toast "This link type cannot be opened.".
 - **Confirm or trust.** A trusted link (`mynote-trust-external-links` is `true` in localStorage) opens at once; any other waits for `LinkConfirmDialog`, and `confirmOpen` checks that exactly the string shown still passes. The dialog's "Don't ask again" option stores the trust; a trusted link never shows the dialog.
 - **Main.** `window.open` reaches `setWindowOpenHandler` in `application/src/main/window/externalLinks.ts`, which applies the same allowlist, opens with `shell.openExternal` and always denies a new window. If no browser opens, main copies the URL to the clipboard and sends `links:openFailed`; `App` shows the toast "No browser available — link copied to clipboard:" followed by the URL. See [IPC](../../main/ipc.md).
-- **Limit.** Links of other schemes (`tel:`, `ftp:`) can still arrive by paste or autolink, because TipTap's default `isAllowedUri` is wider than the allowlist; they are refused on open.
+- **Link check.** The link mark's `isAllowedUri` is `isLinkHref` (`editor/links/allowedLinkUrl.ts`): an internal link, or a web address that passes the allowlist. An href with a scheme must pass as written (`HAS_SCHEME`); only an href without one is normalized, so autolink and paste still turn `www.example.com` and `x@example.com` into links. A pasted href with another scheme (`tel:`, `ftp:`, `javascript:`) keeps its text and loses the link; a stored mark with such an href stays in the file and is drawn with an empty address.
+- **Limits.** A link to a local file or folder is not supported. Typed or pasted `mynote://` text is no link by itself; internal links come from the menu. Bare `host:port` text such as `localhost:3000` is not autolinked, because `localhost:` reads as a scheme that the allowlist rejects.

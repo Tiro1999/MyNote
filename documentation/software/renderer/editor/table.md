@@ -20,8 +20,9 @@ Code paths without a prefix are relative to `application/src/renderer/src`.
 Every command, from a "+" button or from the menu, goes through `runAt(editor, getPos, row, col, command)`. It selects the target cell first, so the command acts on that cell and not on the caret, then runs the command.
 
 - `row` and `col` count slots of the `TableMap`, not DOM children, so merged cells are right.
-- The menu finds its cell with `closest('td, th')` and `view.posAtDOM`; `cellCoordinates` (`cellAround`, `findCell`) turns the position into a row and column. A right click outside a cell opens no menu.
+- The menu finds its cell with `closest('td, th')` and `view.posAtDOM`; `cellCoordinates` (`cellAround`, `findCell`) turns the position into a row and column. A right click outside a cell opens no table menu; the text box menu opens instead ([links](feature-registry.md#links)).
 - The menu is the shared `ui` context menu (`openContextMenu`, items from `tableMenuItems`): Insert row above, Insert row below, Insert column left, Insert column right, Delete row, Delete column, Delete table. Its host keeps the editor focus.
+- On a cell only this menu opens: the handler calls `preventDefault`, and `openTextBoxMenu` returns at once for an event that is already handled.
 
 ## Deleting the last row or column
 
