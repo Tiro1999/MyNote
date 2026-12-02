@@ -1,6 +1,6 @@
 name: Nightly SBOM Scan
 
-# Scans the latest release tag's SBOM nightly and fails only on findings; see documentation/software/build/sbom.md
+# Scans the latest release tag (blocks on findings in the app) and main (warns only); see documentation/software/build/sbom.md
 
 on:
   schedule:
@@ -9,12 +9,23 @@ on:
 
 jobs:
   scan:
-    name: Scan latest release SBOM
+    name: Scan ${{ matrix.target == 'release' && 'latest release' || 'main' }} SBOM
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
       actions: write # delete superseded scan artifacts (see "Purge" step)
+    # release blocks on app findings, dev (main) only warns; see documentation/software/build/sbom.md
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: release
+            label: sbom-scan
+            artifact: sbom-scan-reports-
+          - target: dev
+            label: dev-scan
+            artifact: sbom-dev-scan-reports-
 
     steps:
       - uses: actions/checkout@v5
@@ -22,17 +33,33 @@ jobs:
           fetch-depth: 0 # full history — needed to list release tags
           persist-credentials: false
 
-      - name: Resolve latest release tag
+      - name: Resolve what to scan
         id: tag
+        env:
+          TARGET: ${{ matrix.target }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         run: |
+          if [ "$TARGET" = dev ]; then
+            git checkout "origin/$DEFAULT_BRANCH"
+            echo "Scanning $DEFAULT_BRANCH at $(git rev-parse --short HEAD)"
+            {
+              echo "found=true"
+              echo "tag=$DEFAULT_BRANCH@$(git rev-parse --short HEAD)"
+              echo "name=$DEFAULT_BRANCH"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           TAG=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
           if [ -z "$TAG" ]; then
             echo "::notice::No release tag found yet — nothing to scan."
             echo "found=false" >> "$GITHUB_OUTPUT"
           else
             echo "Latest release tag: $TAG"
-            echo "found=true" >> "$GITHUB_OUTPUT"
-            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            {
+              echo "found=true"
+              echo "tag=$TAG"
+              echo "name=$TAG"
+            } >> "$GITHUB_OUTPUT"
             git checkout "refs/tags/$TAG"
           fi
 
@@ -42,23 +69,26 @@ jobs:
           node-version-file: '.nvmrc'
           check-latest: true
 
-      # The tag's own npm pin, else npm sbom and npm audit stop with EBADDEVENGINES; older tags have neither
+      # The checked-out ref's own npm pin, else npm sbom and npm audit stop with EBADDEVENGINES; older tags have neither
       - uses: ./.github/actions/pin-npm
         if: steps.tag.outputs.found == 'true' && hashFiles('.github/actions/pin-npm/action.yml') != ''
 
-      # Release asset first, else regenerated from the tag's lockfile (same result); see documentation/software/build/sbom.md
+      # Release: the release asset first, else regenerated from the tag's lockfile (same result); main: from its lockfile
       - name: Obtain SBOM for ${{ steps.tag.outputs.tag }}
         if: steps.tag.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
+          TARGET: ${{ matrix.target }}
         run: |
-          if gh release download "$TAG" --pattern 'sbom-*.cdx.json' --output sbom.cdx.json 2>/dev/null; then
+          if [ "$TARGET" = release ] && gh release download "$TAG" --pattern 'sbom-*.cdx.json' --output sbom.cdx.json 2>/dev/null; then
             echo "Downloaded SBOM asset from release $TAG"
           else
-            echo "::notice::No SBOM asset downloadable for $TAG (release is a draft by design) — regenerating from package-lock.json"
             cd application
-            npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+            if [ "$TARGET" = release ]; then
+              echo "::notice::No SBOM asset downloadable for $TAG (release is a draft by design) — regenerating from package-lock.json"
+              npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+            fi
             npm sbom --sbom-format cyclonedx --package-lock-only > ../sbom.cdx.json
             cd ..
           fi
@@ -144,74 +174,131 @@ jobs:
           COUNT=$(jq '.metadata.vulnerabilities.total' npm-audit-report.json)
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
 
+      # Sorts every finding into the app (shipped) or build tooling (dev only); see documentation/software/build/sbom.md
+      - name: Split findings into app and build tooling
+        id: split
+        if: steps.tag.outputs.found == 'true'
+        run: |
+          cd application
+          npm ls --omit=dev --all --package-lock-only --json > ../app-tree.json || true
+          npm audit --omit=dev --package-lock-only --json > ../npm-audit-app.json || true
+          cd ..
+          jq -r 'def deps: (.dependencies // {}) | to_entries[] | "\(.key)@\(.value.version)", (.value | deps); deps' app-tree.json | sort -u > app-packages.txt
+          # An empty list would file every finding under tooling, so the run stops instead
+          [ -s app-packages.txt ] || { echo "::error::Could not list the packages shipped with the app (npm ls --omit=dev)"; exit 1; }
+          echo "$(wc -l < app-packages.txt) packages ship with the app"
+          {
+            jq -r '.matches[] | ["grype", .artifact.name, .artifact.version, .vulnerability.id, .vulnerability.severity, ((.vulnerability.fix.versions // []) | join(", ") | if . == "" then "—" else . end)] | @tsv' grype-report.json
+            jq -r '.results[]?.packages[]? | .package as $p | .vulnerabilities[]? | ["osv", $p.name, $p.version, .id, "—", "—"] | @tsv' osv-report.json
+            jq -r '.Results[]?.Vulnerabilities[]? | ["trivy", .PkgName, .InstalledVersion, .VulnerabilityID, .Severity, (.FixedVersion // "—")] | @tsv' trivy-report.json
+            jq -r --slurpfile app npm-audit-app.json '.vulnerabilities // {} | to_entries[] | .value as $v | ($v.via // [])[] | select(type == "object") | ["npm-audit", $v.name, $v.range, (.url // .title), $v.severity, "—", (if ($app[0].vulnerabilities // {} | has($v.name)) then "app" else "tooling" end)] | @tsv' npm-audit-report.json | sort -u
+          } > findings-raw.tsv
+          awk -F'\t' 'FILENAME == ARGV[1] { app[$0] = 1; next } NF == 7 { print; next } { print $0 "\t" ((($2 "@" $3) in app) ? "app" : "tooling") }' app-packages.txt findings-raw.tsv > findings.tsv
+          count() { awk -F'\t' -v s="$1" -v c="$2" '($1 == s || s == "") && $NF == c { n++ } END { print n + 0 }' findings.tsv; }
+          {
+            for SCANNER in grype osv trivy npm-audit; do
+              echo "${SCANNER//-/_}_app=$(count "$SCANNER" app)"
+              echo "${SCANNER//-/_}_tooling=$(count "$SCANNER" tooling)"
+            done
+            echo "app=$(count '' app)"
+            echo "tooling=$(count '' tooling)"
+          } >> "$GITHUB_OUTPUT"
+          rows() { awk -F'\t' -v c="$1" '$NF == c { printf "| %s | %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5, $6 }' findings.tsv; }
+          {
+            echo "| Scanner | Package | Version | Vulnerability | Severity | Fixed in |"
+            echo "|---------|---------|---------|---------------|----------|----------|"
+            rows app
+          } > app-findings.md
+          {
+            echo "| Scanner | Package | Version | Vulnerability | Severity | Fixed in |"
+            echo "|---------|---------|---------|---------------|----------|----------|"
+            rows tooling
+          } > tooling-findings.md
+
       - name: Combine results
         id: scan
         if: steps.tag.outputs.found == 'true'
         env:
-          GRYPE_COUNT: ${{ steps.grype.outputs.count }}
-          OSV_COUNT: ${{ steps.osv.outputs.count }}
-          TRIVY_COUNT: ${{ steps.trivy.outputs.count }}
-          NPM_AUDIT_COUNT: ${{ steps.npm-audit.outputs.count }}
           TAG: ${{ steps.tag.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+          APP: ${{ steps.split.outputs.app }}
+          TOOLING: ${{ steps.split.outputs.tooling }}
+          GRYPE_APP: ${{ steps.split.outputs.grype_app }}
+          GRYPE_TOOLING: ${{ steps.split.outputs.grype_tooling }}
+          OSV_APP: ${{ steps.split.outputs.osv_app }}
+          OSV_TOOLING: ${{ steps.split.outputs.osv_tooling }}
+          TRIVY_APP: ${{ steps.split.outputs.trivy_app }}
+          TRIVY_TOOLING: ${{ steps.split.outputs.trivy_tooling }}
+          NPM_AUDIT_APP: ${{ steps.split.outputs.npm_audit_app }}
+          NPM_AUDIT_TOOLING: ${{ steps.split.outputs.npm_audit_tooling }}
         run: |
-          TOTAL=$((GRYPE_COUNT + OSV_COUNT + TRIVY_COUNT + NPM_AUDIT_COUNT))
-          echo "count=$TOTAL" >> "$GITHUB_OUTPUT"
+          # report: findings that go into the issue; blocking: findings that fail the run
+          if [ "$TARGET" = release ]; then REPORT=$APP; BLOCKING=$APP; else REPORT=$((APP + TOOLING)); BLOCKING=0; fi
+          {
+            echo "count=$((APP + TOOLING))"
+            echo "report=$REPORT"
+            echo "blocking=$BLOCKING"
+          } >> "$GITHUB_OUTPUT"
 
           {
-            echo "## Nightly SBOM scan — $TAG"
-            echo ""
-            echo "| Scanner | Data source | Findings |"
-            echo "|---------|-------------|----------|"
-            echo "| [Grype](https://github.com/anchore/grype) | NVD + vendor feeds | $GRYPE_COUNT |"
-            echo "| [OSV-Scanner](https://github.com/google/osv-scanner) | OSV.dev / GHSA | $OSV_COUNT |"
-            echo "| [Trivy](https://github.com/aquasecurity/trivy) | NVD + Red Hat + Debian + GHSA | $TRIVY_COUNT |"
-            echo "| npm audit | GitHub Advisory Database | $NPM_AUDIT_COUNT |"
-            echo ""
-            if [ "$TOTAL" -eq 0 ]; then
-              echo "✅ No known vulnerabilities found by any scanner."
+            if [ "$TARGET" = release ]; then
+              echo "## Nightly SBOM scan — $TAG"
             else
-              echo "⚠️ **$TOTAL vulnerability finding(s) across all scanners**"
+              echo "## Nightly SBOM scan — $TAG (development state, warnings only)"
+            fi
+            echo ""
+            echo "| Scanner | Data source | App (shipped) | Build tooling |"
+            echo "|---------|-------------|---------------|---------------|"
+            echo "| [Grype](https://github.com/anchore/grype) | NVD + vendor feeds | $GRYPE_APP | $GRYPE_TOOLING |"
+            echo "| [OSV-Scanner](https://github.com/google/osv-scanner) | OSV.dev / GHSA | $OSV_APP | $OSV_TOOLING |"
+            echo "| [Trivy](https://github.com/aquasecurity/trivy) | NVD + Red Hat + Debian + GHSA | $TRIVY_APP | $TRIVY_TOOLING |"
+            echo "| npm audit | GitHub Advisory Database | $NPM_AUDIT_APP | $NPM_AUDIT_TOOLING |"
+            echo ""
+            if [ "$APP" -eq 0 ]; then
+              echo "✅ No known vulnerabilities in packages shipped with the app."
+            elif [ "$TARGET" = release ]; then
+              echo "❌ **$APP vulnerability finding(s) in packages shipped with the app**"
               echo ""
-              echo "<details><summary>Grype report</summary>"
+              cat app-findings.md
+            else
+              echo "⚠️ **$APP vulnerability finding(s) in packages that would ship with the app** — not blocking on $TAG; fix before the next release."
               echo ""
-              echo '```'
-              cat grype-report.txt
-              echo '```'
+              cat app-findings.md
+            fi
+            if [ "$TOOLING" -ne 0 ]; then
+              echo ""
+              echo "⚠️ **$TOOLING finding(s) in build tooling** — dev dependencies such as electron-builder, eslint or vitest. They are not shipped in the app, so they only warn."
+              echo ""
+              echo "<details><summary>Build tooling findings</summary>"
+              echo ""
+              cat tooling-findings.md
+              echo ""
               echo "</details>"
-              echo ""
-              echo "<details><summary>OSV-Scanner report</summary>"
-              echo ""
-              echo '```'
-              cat osv-report.txt
-              echo '```'
-              echo "</details>"
-              echo ""
-              echo "<details><summary>Trivy report</summary>"
-              echo ""
-              echo '```'
-              cat trivy-report.txt
-              echo '```'
-              echo "</details>"
-              echo ""
-              echo "<details><summary>npm audit report</summary>"
-              echo ""
-              echo '```'
-              cat npm-audit-report.txt
-              echo '```'
-              echo "</details>"
+            fi
+            if [ $((APP + TOOLING)) -ne 0 ]; then
+              for REPORT_NAME in grype osv trivy npm-audit; do
+                echo ""
+                echo "<details><summary>Full $REPORT_NAME report</summary>"
+                echo ""
+                echo '```'
+                cat "$REPORT_NAME-report.txt"
+                echo '```'
+                echo "</details>"
+              done
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Keeps only the newest scan's reports in Actions storage; see documentation/software/build/sbom.md
+      # Keeps only the newest scan's reports of this target in Actions storage; see documentation/software/build/sbom.md
       - name: Purge superseded scan artifacts
         if: steps.tag.outputs.found == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          PREFIX: ${{ matrix.artifact }}
         run: |
           gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
             --jq '.artifacts[]
-                  | select(.expired == false and (.name | startswith("sbom-scan-reports-")))
+                  | select(.expired == false and (.name | startswith(env.PREFIX)))
                   | "\(.id) \(.name)"' \
           | while read -r ID NAME; do
               if gh api -X DELETE "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ID"; then
@@ -226,7 +313,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: sbom-scan-reports-${{ steps.tag.outputs.tag }}
+          name: ${{ matrix.artifact }}${{ steps.tag.outputs.name }}
           path: |
             grype-report.txt
             grype-report.json
@@ -236,6 +323,9 @@ jobs:
             trivy-report.json
             npm-audit-report.txt
             npm-audit-report.json
+            npm-audit-app.json
+            app-packages.txt
+            findings.tsv
             sbom.cdx.json
           retention-days: 14
 
@@ -250,83 +340,94 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report findings as GitHub issue
-        if: steps.tag.outputs.found == 'true' && steps.scan.outputs.count != '0'
+        if: steps.tag.outputs.found == 'true' && steps.scan.outputs.report != '0'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
-          TOTAL: ${{ steps.scan.outputs.count }}
-          GRYPE_COUNT: ${{ steps.grype.outputs.count }}
-          OSV_COUNT: ${{ steps.osv.outputs.count }}
-          TRIVY_COUNT: ${{ steps.trivy.outputs.count }}
-          NPM_AUDIT_COUNT: ${{ steps.npm-audit.outputs.count }}
+          TARGET: ${{ matrix.target }}
+          LABEL: ${{ matrix.label }}
+          APP: ${{ steps.split.outputs.app }}
+          TOOLING: ${{ steps.split.outputs.tooling }}
         run: |
-          TITLE="Nightly SBOM scan: vulnerabilities in $TAG"
+          if [ "$TARGET" = release ]; then
+            TITLE="Nightly SBOM scan: vulnerabilities in $TAG"
+            DESCRIPTION="Automated nightly SBOM vulnerability scan of the latest release"
+          else
+            TITLE="Dev SBOM scan: vulnerabilities on ${TAG%@*}"
+            DESCRIPTION="Automated nightly SBOM vulnerability scan of the development state (warnings only)"
+          fi
 
           {
-            echo "The nightly SBOM scan of the \`$TAG\` release found **$TOTAL vulnerability finding(s)** across four independent scanners."
+            if [ "$TARGET" = release ]; then
+              echo "The nightly SBOM scan of the \`$TAG\` release found **$APP vulnerability finding(s) in packages shipped with the app** (Grype, OSV-Scanner, Trivy, npm audit)."
+            else
+              echo "The nightly SBOM scan of the development state \`$TAG\` found **$APP finding(s) in packages that would ship with the app** and **$TOOLING finding(s) in build tooling**. This blocks nothing; fix the app findings before the next release."
+            fi
             echo ""
-            echo "| Scanner | Data source | Findings |"
-            echo "|---------|-------------|----------|"
-            echo "| [Grype](https://github.com/anchore/grype) | NVD + vendor feeds | $GRYPE_COUNT |"
-            echo "| [OSV-Scanner](https://github.com/google/osv-scanner) | OSV.dev / GHSA | $OSV_COUNT |"
-            echo "| [Trivy](https://github.com/aquasecurity/trivy) | NVD + Red Hat + Debian + GHSA | $TRIVY_COUNT |"
-            echo "| npm audit | GitHub Advisory Database | $NPM_AUDIT_COUNT |"
-            echo ""
-
-            if [ "$GRYPE_COUNT" != "0" ]; then
-              echo "### Grype"
+            if [ "$APP" != "0" ]; then
+              echo "### App (shipped)"
               echo ""
-              echo "| Package | Version | Vulnerability | Severity | Fixed in |"
-              echo "|---------|---------|---------------|----------|----------|"
-              jq -r '.matches[] | "| \(.artifact.name) | \(.artifact.version) | \(.vulnerability.id) | \(.vulnerability.severity) | \(if (.vulnerability.fix.versions | length) > 0 then (.vulnerability.fix.versions | join(", ")) else "—" end) |"' grype-report.json
+              cat app-findings.md
               echo ""
             fi
-
-            if [ "$OSV_COUNT" != "0" ]; then
-              echo "### OSV-Scanner"
-              echo ""
-              echo "| Package | Version | Vulnerability |"
-              echo "|---------|---------|----------------|"
-              jq -r '.results[]?.packages[]? | .package as $p | .vulnerabilities[]? | "| \($p.name) | \($p.version) | \(.id) |"' osv-report.json
-              echo ""
-            fi
-
-            if [ "$TRIVY_COUNT" != "0" ]; then
-              echo "### Trivy"
-              echo ""
-              echo "| Package | Version | Vulnerability | Severity | Fixed in |"
-              echo "|---------|---------|---------------|----------|----------|"
-              jq -r '.Results[]?.Vulnerabilities[]? | "| \(.PkgName) | \(.InstalledVersion) | \(.VulnerabilityID) | \(.Severity) | \(.FixedVersion // "—") |"' trivy-report.json
+            if [ "$TOOLING" != "0" ]; then
+              if [ "$TARGET" = release ]; then
+                echo "$TOOLING further finding(s) are in build tooling only (not shipped); they are listed in the workflow run, not here."
+              else
+                echo "### Build tooling (not shipped)"
+                echo ""
+                cat tooling-findings.md
+              fi
               echo ""
             fi
-
-            if [ "$NPM_AUDIT_COUNT" != "0" ]; then
-              echo "### npm audit"
-              echo ""
-              echo "| Package | Severity | Vulnerability |"
-              echo "|---------|----------|----------------|"
-              jq -r '.vulnerabilities // {} | to_entries[] | .value as $v | ($v.via // []) | map(select(type == "object")) | .[] | "| \($v.name) | \($v.severity) | \(.title // .name) |"' npm-audit-report.json | sort -u
-              echo ""
-            fi
-
             echo "_Last scan: $(date -u '+%Y-%m-%d %H:%M UTC') — full reports in the [workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})._"
           } > issue-body.md
 
-          gh label create sbom-scan --description "Automated nightly SBOM vulnerability scan" --color D93F0B --force || true
+          gh label create "$LABEL" --description "$DESCRIPTION" --color D93F0B --force || true
 
-          EXISTING=$(gh issue list --state open --label sbom-scan --json number,title \
+          EXISTING=$(gh issue list --state open --label "$LABEL" --json number,title \
             --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
           if [ -n "$EXISTING" ]; then
             gh issue edit "$EXISTING" --body-file issue-body.md
             echo "Updated existing issue #$EXISTING"
           else
-            gh issue create --title "$TITLE" --label sbom-scan --body-file issue-body.md
+            gh issue create --title "$TITLE" --label "$LABEL" --body-file issue-body.md
           fi
 
-      - name: Fail run when vulnerabilities were found
-        if: steps.tag.outputs.found == 'true' && steps.scan.outputs.count != '0'
+      - name: Close resolved scan issues
+        if: steps.tag.outputs.found == 'true' && steps.scan.outputs.report == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          LABEL: ${{ matrix.label }}
+          TOOLING: ${{ steps.split.outputs.tooling }}
+        run: |
+          COMMENT="The nightly scan of \`$TAG\` finds no known vulnerabilities in packages shipped with the app. $TOOLING finding(s) remain in build tooling only (not shipped); they are reported as warnings in the [workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          gh issue list --state open --label "$LABEL" --json number --jq '.[].number' \
+          | while read -r NUMBER; do
+              gh issue close "$NUMBER" --comment "$COMMENT"
+              echo "Closed resolved issue #$NUMBER"
+            done
+
+      - name: Warn about non-blocking findings
+        if: steps.tag.outputs.found == 'true' && steps.scan.outputs.count != steps.scan.outputs.blocking
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+          APP: ${{ steps.split.outputs.app }}
+          TOOLING: ${{ steps.split.outputs.tooling }}
+        run: |
+          if [ "$TARGET" = dev ] && [ "$APP" != "0" ]; then
+            echo "::warning::$APP vulnerability finding(s) in packages that would ship with the app ($TAG, not blocking) — fix before the next release."
+          fi
+          if [ "$TOOLING" != "0" ]; then
+            echo "::warning::$TOOLING vulnerability finding(s) in build tooling of $TAG (dev dependencies, not shipped in the app) — see the job summary."
+          fi
+
+      - name: Fail run when the release has vulnerabilities in the app
+        if: steps.tag.outputs.found == 'true' && steps.scan.outputs.blocking != '0'
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          echo "::error::${{ steps.scan.outputs.count }} vulnerability finding(s) in the $TAG SBOM (Grype/OSV-Scanner/Trivy/npm audit) — see the job summary and the 'sbom-scan' issue."
+          echo "::error::${{ steps.scan.outputs.blocking }} vulnerability finding(s) in packages shipped with the app ($TAG SBOM: Grype/OSV-Scanner/Trivy/npm audit) — see the job summary and the 'sbom-scan' issue."
           exit 1
