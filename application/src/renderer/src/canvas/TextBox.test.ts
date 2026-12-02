@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Reveal } from './arrival'
 import TextBox from './TextBox'
 import type { TextBoxElement } from './model'
 
@@ -31,7 +32,9 @@ vi.mock('@renderer/editor', async () => {
         options.onContentError()
       }
       return {}
-    }
+    },
+    openTextBoxMenu: vi.fn(),
+    revealHeading: vi.fn()
   }
 })
 
@@ -60,8 +63,9 @@ const element: TextBoxElement = {
 
 const callbacks = { onFocus: vi.fn(), onBlur: vi.fn(), onUpdate: vi.fn(), onCommit: vi.fn(), onDelete: vi.fn() }
 
-function render(focused = false, zoom = 1): string {
-  return renderToString(createElement(TextBox, { element, features: [], zoom, focused, ...callbacks }))
+function render(focused = false, zoom = 1, reveal: Reveal | null = null): string {
+  const page = { kind: 'page' as const, id: 'p1' }
+  return renderToString(createElement(TextBox, { element, features: [], zoom, focused, page, reveal, ...callbacks }))
 }
 
 // The box asks for its move drag first and its resize drag second
@@ -144,6 +148,25 @@ describe('TextBox', () => {
       move.onEnd?.()
       move.onEnd?.()
       expect(callbacks.onCommit).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('as the target of a link', () => {
+    it('highlights the frame for a text box link, in amber, not like the focus ring', () => {
+      const html = render(false, 1, { headingId: null, seq: 1 })
+      expect(html).toContain('ring-2 ring-amber-400')
+      expect(html).not.toContain('ring-blue-300')
+    })
+
+    it('leaves the frame of a heading link to the heading, and every other box alone', () => {
+      expect(render(false, 1, { headingId: 'h1', seq: 1 })).not.toContain('ring-amber-400')
+      expect(render()).not.toContain('ring-amber-400')
+    })
+
+    it('keeps the blue focus ring of a focused box', () => {
+      const html = render(true, 1, { headingId: null, seq: 1 })
+      expect(html).toContain('ring-blue-300')
+      expect(html).not.toContain('ring-amber-400')
     })
   })
 

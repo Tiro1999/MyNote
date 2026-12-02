@@ -108,6 +108,7 @@ Each chapter and page is a free-form canvas — no fixed layout, no Markdown.
 | **Zoom** | Ctrl (⌘ on macOS) + scroll wheel, also over a text box |
 | **Zoom buttons** | `−` / `+` in the bottom-right corner, 10 % per step between 20 % and 300 % |
 | **Reset view** | **Reset** in the bottom-right corner |
+| **Back after a link jump** | `Alt+←` (Windows, Linux), `⌘[` (macOS) or the mouse back button, see [Links](#links) |
 | **Overview** | The small map above the zoom buttons shows all text boxes; click or drag in it to jump there |
 
 Pan and zoom are not saved. An empty page shows "Double-click anywhere to add a text box". If a page cannot be read, a red message appears and the page is left unchanged. A text box that holds content this version cannot display opens read-only with a notice; you can still move and resize it and its content stays as stored.
@@ -128,7 +129,7 @@ Click inside a text box to edit it. The toolbar appears at the top of the box.
 | • List | Bullet list |
 | 1. List | Numbered list |
 | `</>` | Code block |
-| 🔗 | Insert or edit a link |
+| 🔗 | Hyperlink: opens the menu to insert, edit or remove a link (`Ctrl+K`, `⌘K` on macOS); lit while the cursor is in a link, greyed out in a code block |
 | 🔗✕ | Remove link (appears when the cursor is inside a link) |
 
 All standard keyboard shortcuts work inside a text box (`Ctrl+Z`, `Ctrl+A`, etc.).
@@ -143,21 +144,52 @@ Type `/` in a text box, keep typing to filter, choose with ↑ ↓ and Enter or 
 | Table of contents | A list of the headings in this text box; it updates itself and a click scrolls to the heading |
 | Page hierarchy | A list of the pages of this chapter, or the subpages of this page; it updates itself and a click opens the page |
 | Table | A 3 × 3 table. Hover a row or column boundary and click **+** to add one; right-click a cell for **Insert row above/below**, **Insert column left/right**, **Delete row/column/table**. Deleting the last row or column deletes the table |
+| Hyperlink | Opens the Hyperlink menu, see [Links](#links); nothing is inserted until you press **OK** |
 | Ledger (income and expenses), Statistics | See [Finance](finance.md) |
 
 ---
 
-## Inserting links
+## Links
 
-1. Select text in a text box.
-2. Click the **🔗** button in the toolbar.
-3. Type or paste a web address (or a `mailto:` address) and press **Enter** or **OK**. An address without a scheme, such as `example.com`, gets `https://`.
+A link in a text box is a **web link** or an **internal link** to a heading or to a text box of your notebook folder. Both are set in the same **Hyperlink** menu.
 
-Only `http:`, `https:` and `mailto:` links are accepted. Anything else, an address with spaces, or a local file path is refused with "Enter a web address or a mailto: link." and changes nothing. Links to local files are not supported.
+### Setting a link
 
-To change a link, put the cursor inside it with the arrow keys, click **🔗** and type the new address. To remove it, click **🔗✕**, or empty the address field and press **Enter**.
+1. Click inside a text box. To turn existing text into a link, select it: the menu shows it as the **Label**.
+2. Open the menu with the **🔗** button in the toolbar, with `Ctrl+K` (`⌘K` on macOS), by typing `/` and choosing **Hyperlink**, or by right-clicking and choosing **Hyperlink…**.
+3. Choose the tab **Web** or **Internal**, type or paste the **Target**, check the **Label** and press **Enter** or **OK**. Without a selection you type the label ("Enter a label." asks for it). `Esc` closes the menu and changes nothing.
 
-Clicking a link, also while you edit, asks first: the dialog **Open External Link** shows the address, and **Open Link** opens it in your default browser. Tick "Don't ask again and remember my choice" to open links at once on this device. A link of another type shows "This link type cannot be opened." If no browser is available, MyNote copies the address to the clipboard and says so.
+**Web.** Type a web address or a `mailto:` address. An address without a scheme, such as `example.com`, gets `https://`. Only `http:`, `https:` and `mailto:` links are accepted. Anything else, an address with spaces, or a local file path is refused with "Enter a web address or a mailto: link." and changes nothing. Links to local files are not supported. A bare `localhost:3000` typed in the text does not become a link by itself; use the menu or write `http://localhost:3000`.
+
+To change a link, put the cursor inside it and open the menu again: it edits that link. **Remove** takes the link away and keeps the text, as does an empty target with **OK** and the toolbar button **🔗✕**.
+
+### Internal links
+
+1. Right-click a heading and choose **Copy heading link**, or right-click anywhere in a text box and choose **Copy text box link**. A message confirms ("Heading link copied." or "Text box link copied.") and the link is on the clipboard.
+2. In the text box where the link should go, open the **Hyperlink** menu. It opens on the **Internal** tab with the copied link and its text already filled in; press **OK**. A target that is no heading or text box link is refused with "Paste a heading or text box link: right-click a heading or a text box and choose Copy …".
+
+Click the link: MyNote opens the page, brings the text box into view and highlights the heading for about a second and a half, or frames the text box. If the heading or the text box is gone, a message says "Heading not found." or "Text box not found." and nothing else changes. To return, press `Alt+←` (Windows, Linux), `⌘[` (macOS) or the back button of your mouse; it goes back up to 50 jumps, until you close MyNote.
+
+- A link names the heading or text box, not a position, so moving or resizing a text box never breaks it. Cut and paste keeps a heading's link working, also on another page.
+- Copying and pasting a heading makes a new heading without a link; the original keeps its link.
+- Limits: a heading dragged into another text box of the same page loses its link target (cut and paste keeps it), and changing the level of several headings at once drops it too.
+- MyNote v0.2.0 opens these pages, but editing a text box there removes its heading link targets, so heading links into that box then say "Heading not found." (text box links keep working), and an internal link copied inside v0.2.0 loses its target.
+
+### The right-click menu in a text box
+
+| Entry | When | Shortcut shown |
+|---|---|---|
+| **Hyperlink…** | in an editable text box, except in a code block | `Ctrl+K` / `⌘K` |
+| **Open link** | on a link | |
+| **Remove link** | on a link in an editable text box | |
+| **Copy heading link** | on a heading | |
+| **Copy text box link** | anywhere in the text box | |
+
+A right-click on a table cell opens the table menu instead.
+
+### Opening a web link
+
+Clicking a web link, also while you edit, asks first: the dialog **Open External Link** shows the address, and **Open Link** opens it in your default browser. Tick "Don't ask again and remember my choice" to open web links at once on this device. A link of another type shows "This link type cannot be opened." If no browser is available, MyNote copies the address to the clipboard and says so. Internal links never ask.
 
 ---
 

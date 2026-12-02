@@ -1,5 +1,5 @@
 export { Sidebar } from './sidebar/Sidebar'
 export { WelcomeScreen } from './WelcomeScreen'
 export { useNotebookStore } from './store'
-export { contentPath, getPageTreeChildren, resolves } from './tree'
+export { contentPath, contentRefs, getPageTreeChildren, resolves, sameRef } from './tree'
 export type { ContentKind, ContentRef, PageMeta } from './model'

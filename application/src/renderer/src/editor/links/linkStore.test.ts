@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BLOCKED_LINK_INPUTS } from './blockedUrls.testing'
 import { useLinkStore } from './linkStore'
 
-const { notify } = vi.hoisted(() => ({ notify: vi.fn() }))
+const { notify, jumpTo } = vi.hoisted(() => ({ notify: vi.fn(), jumpTo: vi.fn() }))
 vi.mock('@renderer/ui', () => ({ notify }))
+vi.mock('@renderer/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/navigation')>()),
+  useNavigationStore: { getState: () => ({ jumpTo }) }
+}))
 
 const TRUST_KEY = 'mynote-trust-external-links'
 const BLOCKED = 'This link type cannot be opened.'
@@ -27,6 +31,7 @@ function stubWindow(options: { failWrite?: boolean } = {}): {
 
 beforeEach(() => {
   notify.mockClear()
+  jumpTo.mockClear()
   useLinkStore.setState({ pendingUrl: null, trustExternalLinks: false })
 })
 
@@ -69,6 +74,36 @@ describe('requestOpen', () => {
     useLinkStore.getState().requestOpen('javascript:alert(1)')
     expect(useLinkStore.getState().pendingUrl).toBe('https://first.example')
     expect(notify).toHaveBeenCalledExactlyOnceWith(BLOCKED, 'error')
+  })
+
+  it('jumps for an internal link without dialog, toast or window.open', () => {
+    const { open } = stubWindow()
+    useLinkStore.getState().requestOpen('mynote://box/b1?page=page:p1')
+    expect(jumpTo).toHaveBeenCalledWith({ kind: 'box', boxId: 'b1', page: { kind: 'page', id: 'p1' } })
+    expect(useLinkStore.getState().pendingUrl).toBeNull()
+    expect(open).not.toHaveBeenCalled()
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('blocks a malformed internal link with the error toast and does not jump', () => {
+    const { open } = stubWindow()
+    useLinkStore.getState().requestOpen('mynote://box/b1')
+    expect(jumpTo).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledExactlyOnceWith(BLOCKED, 'error')
+  })
+
+  it('jumps for an internal link without window.open when external links are trusted', () => {
+    const { open } = stubWindow()
+    useLinkStore.setState({ trustExternalLinks: true })
+    useLinkStore.getState().requestOpen('mynote://heading/h1?page=section:s1&box=b1')
+    expect(jumpTo).toHaveBeenCalledExactlyOnceWith({
+      kind: 'heading',
+      headingId: 'h1',
+      page: { kind: 'section', id: 's1' },
+      boxId: 'b1'
+    })
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('opens a trusted URL at once in a new window', () => {

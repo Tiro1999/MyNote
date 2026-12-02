@@ -6,6 +6,7 @@ export interface ContextMenuItem {
   label: string
   onSelect(): void
   danger?: boolean
+  shortcut?: string
 }
 
 interface OpenMenu {
@@ -85,21 +86,29 @@ function Menu({ menu }: { menu: OpenMenu }): React.JSX.Element {
       onMouseDown={(e) => e.preventDefault()}
     >
       {menu.items.map((item, index) => (
-        <button
-          key={index}
-          type="button"
-          className={`block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800 ${
-            item.danger ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-200'
-          }`}
-          onClick={() => {
-            closeContextMenu()
-            item.onSelect()
-          }}
-        >
-          {item.label}
-        </button>
+        <MenuEntry key={index} item={item} />
       ))}
     </div>,
     document.body
+  )
+}
+
+export function MenuEntry({ item }: { item: ContextMenuItem }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className={`flex w-full justify-between gap-6 px-3 py-1.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-800 ${
+        item.danger ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-200'
+      }`}
+      onClick={() => {
+        closeContextMenu()
+        item.onSelect()
+      }}
+    >
+      {item.label}
+      {item.shortcut && (
+        <span className="text-xs text-gray-400 dark:text-gray-500">{item.shortcut}</span>
+      )}
+    </button>
   )
 }

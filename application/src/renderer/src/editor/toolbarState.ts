@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { canLink } from './links/hyperlinkForm'
 
 export interface ToolbarState {
   bold: boolean
@@ -12,10 +13,11 @@ export interface ToolbarState {
   orderedList: boolean
   codeBlock: boolean
   link: boolean
+  linkable: boolean
 }
 
-// The selector of useEditorState: which toolbar buttons show as active at the selection
-export function toolbarState(editor: Pick<Editor, 'isActive'>): ToolbarState {
+// The selector of useEditorState: which toolbar buttons show as active at the selection, and if a link can be set
+export function toolbarState(editor: Editor): ToolbarState {
   return {
     bold: editor.isActive('bold'),
     italic: editor.isActive('italic'),
@@ -27,6 +29,7 @@ export function toolbarState(editor: Pick<Editor, 'isActive'>): ToolbarState {
     bulletList: editor.isActive('bulletList'),
     orderedList: editor.isActive('orderedList'),
     codeBlock: editor.isActive('codeBlock'),
-    link: editor.isActive('link')
+    link: editor.isActive('link'),
+    linkable: canLink(editor)
   }
 }

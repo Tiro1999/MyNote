@@ -3,6 +3,9 @@ export const EXTERNAL_PROTOCOLS = ['http:', 'https:', 'mailto:'] as const
 // A colon followed by a digit is a port, not a scheme
 const SCHEME = /^[a-z][a-z\d+.-]*:(?!\d)/i
 
+// Any scheme, a digit after the colon included: for an href stored as written, not for typed input
+export const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i
+
 // A path is no address: it stays as typed and the allowlist rejects it
 const PATH_LIKE = /^[/\\]/
 

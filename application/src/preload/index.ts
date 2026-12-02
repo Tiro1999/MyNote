@@ -33,6 +33,9 @@ const api: MyNoteApi = {
         ipcRenderer.removeListener(IPC.links.openFailed, listener)
       }
     }
+  },
+  clipboard: {
+    writeText: (text) => ipcRenderer.invoke(IPC.clipboard.writeText, text)
   }
 }
 

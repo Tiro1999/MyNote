@@ -63,12 +63,31 @@ export function resolves(nbs: Notebook[], ref: ContentRef): boolean {
   return locate(nbs, ref) !== null
 }
 
+// Two nulls are the same: no content on either side
+export function sameRef(a: ContentRef | null, b: ContentRef | null): boolean {
+  return a?.kind === b?.kind && a?.id === b?.id
+}
+
 // A chapter's top-level pages or a page's direct subpages
 export function getPageTreeChildren(nbs: Notebook[], ref: ContentRef): PageMeta[] {
   const found = locate(nbs, ref)
   if (!found) return []
   const page = found.chain.at(-1)
   return page ? page.children : found.section.pages
+}
+
+function pageRefs(pages: PageMeta[]): ContentRef[] {
+  return pages.flatMap((page): ContentRef[] => [{ kind: 'page', id: page.id }, ...pageRefs(page.children)])
+}
+
+// Sidebar order: per chapter its note, then its pages depth-first
+export function contentRefs(nbs: Notebook[]): ContentRef[] {
+  return nbs.flatMap((notebook) =>
+    notebook.sections.flatMap((section): ContentRef[] => [
+      { kind: 'section', id: section.id },
+      ...pageRefs(section.pages)
+    ])
+  )
 }
 
 function mapSections(nbs: Notebook[], change: Change<Section>): Notebook[] {

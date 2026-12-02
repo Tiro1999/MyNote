@@ -1,5 +1,9 @@
-import { useCallback, useMemo, useState } from 'react'
-import type { EditorFeature } from '@renderer/editor'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { REVEAL_MS, type EditorFeature } from '@renderer/editor'
+import { registerCanvas, useNavigationStore } from '@renderer/navigation'
+import { sameRef } from '@renderer/notebook'
+import { notify } from '@renderer/ui'
+import { arrivalAction, type Reveal } from './arrival'
 import { CULL_MARGIN, cull, nextZIndex, screenToCanvas, visibleRect } from './geometry'
 import Minimap from './Minimap'
 import { isTextBox, newTextBox } from './model'
@@ -13,17 +17,36 @@ interface Props {
 }
 
 export default function CanvasView({ features }: Props): React.JSX.Element {
+  const page = useContentStore((state) => state.ref)
   const content = useContentStore((state) => state.content)
   const error = useContentStore((state) => state.error)
   const addElement = useContentStore((state) => state.addElement)
   const updateElement = useContentStore((state) => state.updateElement)
   const commitElement = useContentStore((state) => state.commitElement)
   const deleteElement = useContentStore((state) => state.deleteElement)
+  const arrival = useNavigationStore((state) => state.arrival)
+  const settle = useNavigationStore((state) => state.settle)
 
-  const { ref, viewport, size, panHandlers, step, reset, navigateTo } = useViewport()
+  const { ref, viewport, size, panHandlers, step, reset, navigateTo, show } = useViewport()
   const [focusedId, setFocusedId] = useState<string | null>(null)
+  const [revealed, setRevealed] = useState<(Reveal & { boxId: string }) | null>(null)
   const focus = useCallback((id: string) => setFocusedId(id), [])
   const blur = useCallback((id: string) => setFocusedId((current) => (current === id ? null : current)), [])
+
+  // A jump reads the view it leaves from here, for back navigation
+  const viewportRef = useRef(viewport)
+  useEffect(() => {
+    viewportRef.current = viewport
+  }, [viewport])
+
+  useEffect(() => {
+    if (!page) return
+    return registerCanvas({
+      ref: page,
+      view: () => viewportRef.current,
+      elements: () => useContentStore.getState().content?.elements ?? []
+    })
+  }, [page])
 
   // Only text boxes are drawn; other elements stay in the content and are saved with it
   const boxes = useMemo(() => (content?.elements ?? []).filter(isTextBox), [content])
@@ -31,6 +54,35 @@ export default function CanvasView({ features }: Props): React.JSX.Element {
   const mounted = measured
     ? cull(boxes, visibleRect(viewport, size.width, size.height, CULL_MARGIN), focusedId)
     : boxes
+
+  useEffect(() => {
+    // The page shows its load error instead, so its arrival is settled without acting on it
+    if (error !== null && arrival && sameRef(arrival.page, page)) {
+      settle(arrival.seq)
+      return
+    }
+    const action = arrivalAction(arrival, page, content ? boxes : null, size, viewport.zoom)
+    if (!action) return
+    switch (action.kind) {
+      case 'reveal':
+        navigateTo(action.center)
+        setRevealed({ boxId: action.boxId, headingId: action.headingId, seq: action.seq })
+        break
+      case 'restore':
+        show(action.view)
+        break
+      case 'missing':
+        notify(action.headingId === null ? 'Text box not found.' : 'Heading not found.')
+    }
+    settle(action.seq)
+  }, [arrival, page, content, error, boxes, size, viewport.zoom, navigateTo, show, settle])
+
+  // Dropped after its highlight, so a box culled and mounted again does not reveal it twice
+  useEffect(() => {
+    if (!revealed) return
+    const timer = setTimeout(() => setRevealed(null), REVEAL_MS)
+    return () => clearTimeout(timer)
+  }, [revealed])
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
     if (e.target !== e.currentTarget) return
@@ -62,6 +114,8 @@ export default function CanvasView({ features }: Props): React.JSX.Element {
             features={features}
             zoom={viewport.zoom}
             focused={box.id === focusedId}
+            page={page}
+            reveal={revealed?.boxId === box.id ? revealed : null}
             onFocus={focus}
             onBlur={blur}
             onUpdate={updateElement}

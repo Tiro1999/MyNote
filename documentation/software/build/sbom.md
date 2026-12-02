@@ -1,6 +1,6 @@
 # Software Bill of Materials (SBOM)
 
-How MyNote produces, checks and scans its SBOM: one CycloneDX file per release, a CI check that keeps the generation working, and a nightly vulnerability scan of the latest release.
+How MyNote produces, checks and scans its SBOM: one CycloneDX file per release, a CI check that keeps the generation working, and a nightly vulnerability scan of the latest release (blocking) and of `main` (warnings only).
 
 ## Release SBOM
 
@@ -39,13 +39,31 @@ Normal `npm install` and `npm ci` keep these entries. They are typically lost wh
 
 ## Nightly vulnerability scan
 
-[`nightly-sbom-scan.yml`](../../../.github/workflows/nightly-sbom-scan.yml) runs every night at 03:17 UTC (and on demand) against the SBOM of the latest release tag. The tag is the highest `vMajor.Minor.Patch` by semver, whatever the draft status of its GitHub Release. Without a tag the run only prints a notice.
+[`nightly-sbom-scan.yml`](../../../.github/workflows/nightly-sbom-scan.yml) runs every night at 03:17 UTC (and on demand) as two jobs of one matrix. Both run the same scanners and the same split into app and build tooling; they differ in what they scan and in what may stop them.
 
-The last step, "Fail run when vulnerabilities were found", turns the run red when the scanners report any finding; archiving the reports can never do that (see below). Each scanner install is tried up to three times, because GitHub now and then answers with a 5xx error; an install that still fails, a failed SBOM check or failed count parsing fails the run as well. Findings go to the job summary and to a GitHub issue labelled `sbom-scan`, one per release tag; a later run with findings updates that issue instead of opening a second one.
+| Job (`target`) | Scans | Blocks? | Issue label |
+|---|---|---|---|
+| `release` | the SBOM of the latest release tag: the highest `vMajor.Minor.Patch` by semver, whatever the draft status of its GitHub Release; without a tag the job only prints a notice | yes, on findings in the app | `sbom-scan`, app findings only, one per release tag |
+| `dev` | the lockfile of the default branch (`main`), the state the next release will ship | never, every finding only warns | `dev-scan`, app and build tooling findings, one issue "Dev SBOM scan: vulnerabilities on main" |
+
+The release scan says what users have installed; the dev scan shows early what a fix on `main` already changed and what the next release would still carry. `fail-fast` is off, so one job never cancels the other.
+
+Each scanner install is tried up to three times, because GitHub now and then answers with a 5xx error; an install that still fails, a failed SBOM check or failed count parsing fails the job, also the dev job. Archiving the reports can never fail it (see below).
+
+### App and build tooling
+
+The scanners read the whole SBOM, which also lists the build tooling (electron-builder, eslint, vitest and their dependencies). The step "Split findings into app and build tooling" sorts every finding by where its package ends up:
+
+| Finding in | Means | Release job | Dev job |
+|---|---|---|---|
+| App | the package is in `npm ls --omit=dev --all` of the scanned lockfile, so it ships with the app (Electron counts here, it is part of the installer) | red run ("Fail run when the release has vulnerabilities in the app"), the finding in the job summary and in the `sbom-scan` issue | `::warning::`, job summary and `dev-scan` issue; the run stays green |
+| Build tooling | any other package (dev dependencies only) | `::warning::` and a table "Build tooling findings" in the job summary, marked as not shipped; no issue, the run stays green | `::warning::`, job summary and `dev-scan` issue; the run stays green |
+
+A package counts by name and version. `npm audit` runs twice: with `--omit=dev` for the app and in full; whatever only the full run reports is build tooling. A later run with findings updates its issue instead of opening a second one. When a job has nothing left to report, the step "Close resolved scan issues" closes the open issues of its label with a comment. If the list of shipped packages cannot be built, the job fails, because an empty list would file every finding under tooling.
 
 ### Obtaining the SBOM
 
-The scan takes the SBOM asset of the release first. If that download fails, for example while the release is still a draft, the step regenerates the SBOM from the tag's `package-lock.json`; `npm sbom` is deterministic from the lockfile, so the result describes the same dependency set. Before that the job installs the tag's own npm pin with the `pin-npm` action; tags from before the pin have neither the action nor `devEngines` and keep the npm bundled with Node.
+The release job takes the SBOM asset of the release first. If that download fails, for example while the release is still a draft, the step regenerates the SBOM from the tag's `package-lock.json`; the dev job always generates it from the lockfile of `main`. `npm sbom` is deterministic from the lockfile, so the result describes the same dependency set. Before that each job installs the npm pin of the checked-out ref with the `pin-npm` action; tags from before the pin have neither the action nor `devEngines` and keep the npm bundled with Node.
 
 ### Four scanners
 
@@ -63,8 +81,8 @@ Each tool draws on a different advisory feed, so running all four catches adviso
 Reports are archived only when there is something to read, and only as a best effort.
 
 - On a clean night every report is a list of zeros that the summary already states, and the SBOM is reproducible from the tag. The upload is skipped, so quiet nights cost no storage.
-- With findings, the reports are uploaded as one artifact named `sbom-scan-reports-` plus the tag, with a retention of 14 days.
-- Artifacts are immutable: a later run that uploads the same name adds a copy. The step "Purge superseded scan artifacts" therefore deletes the earlier `sbom-scan-reports-*` artifacts first, so the workflow holds one run's reports and not one per night.
+- With findings in the app or in the build tooling, the reports are uploaded as one artifact per job, named `sbom-scan-reports-` plus the tag (release) or `sbom-dev-scan-reports-main` (dev), with a retention of 14 days. It also holds `findings.tsv` (every finding with its class), `app-packages.txt` and the app-only `npm-audit-app.json`.
+- Artifacts are immutable: a later run that uploads the same name adds a copy. The step "Purge superseded scan artifacts" therefore deletes the earlier artifacts with its own job's prefix first, so the workflow holds one run's reports per job and not one per night.
 - Both steps are `continue-on-error`. A full storage quota never turns a scan red; a failed upload is noted in the summary and the scanner counts stay the result.
 
 ## Updating dependencies
@@ -72,10 +90,11 @@ Reports are archived only when there is something to read, and only as a best ef
 ```bash
 cd application
 npm update       # within the declared semver ranges
-npm audit        # known vulnerabilities in the lockfile
+npm audit --omit=dev   # known vulnerabilities in the packages shipped with the app
+npm audit              # also the build tooling
 ```
 
-Commit the updated `package-lock.json`. A vulnerable transitive package can be pinned with an entry under `overrides` in `application/package.json`, as the existing entries are.
+Commit the updated `package-lock.json`. Never run `npm audit fix --force`: it "fixes" a transitive advisory by downgrading the direct package. A vulnerable transitive package can be pinned with an entry under `overrides` in `application/package.json`, as the existing entries are.
 
 ## Versioning
 

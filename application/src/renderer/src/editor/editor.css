@@ -51,3 +51,23 @@
 .dark .tiptap-editor .ProseMirror a {
   color: #60a5fa;
 }
+
+/* A revealed heading fades from amber over REVEAL_MS (editor/links/headingId.ts) */
+.tiptap-editor .heading-flash {
+  --heading-flash-color: #fde68a;
+  border-radius: 4px;
+  animation: heading-flash 1.5s ease-out;
+}
+
+.dark .tiptap-editor .heading-flash {
+  --heading-flash-color: #78350f;
+}
+
+@keyframes heading-flash {
+  from {
+    background-color: var(--heading-flash-color);
+  }
+  to {
+    background-color: transparent;
+  }
+}
