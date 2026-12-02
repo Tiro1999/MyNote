@@ -76,7 +76,8 @@ describe.each(Object.entries(featureSets))('slash items with %s', (_name, featur
     useNotebookStore.setState({ selection: { kind: 'page', id: 'p1' } })
     for (const item of features.flatMap((feature) => feature.slashItems)) {
       const types = insertedTypes(item)
-      expect(types.length, item.id).toBeGreaterThan(0)
+      // The hyperlink item only opens its menu, which inserts linked text, never a node
+      if (item.id !== 'hyperlink') expect(types.length, item.id).toBeGreaterThan(0)
       for (const type of types) expect(registered, `${item.id} inserts ${type}`).toContain(type)
     }
   })

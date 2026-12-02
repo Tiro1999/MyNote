@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAllowedExternalUrl, normalizeLinkInput } from './links'
+import { HAS_SCHEME, isAllowedExternalUrl, normalizeLinkInput } from './links'
 
 describe('isAllowedExternalUrl', () => {
   it('allows http, https and mailto', () => {
@@ -45,6 +45,13 @@ describe('isAllowedExternalUrl', () => {
   it('still allows an encoded space and the usual URL characters', () => {
     expect(isAllowedExternalUrl('https://a.de/a%20b?c=d&e=f#g')).toBe(true)
     expect(isAllowedExternalUrl('https://user@example.com:8080/x')).toBe(true)
+  })
+})
+
+describe('HAS_SCHEME', () => {
+  it('finds a scheme even when a digit follows the colon', () => {
+    for (const text of ['https://a.de', 'javascript:1/alert(1)', 'localhost:3000']) expect(HAS_SCHEME.test(text), text).toBe(true)
+    for (const text of ['www.example.com', 'x@example.com', '/x', '1a:b']) expect(HAS_SCHEME.test(text), text).toBe(false)
   })
 })
 

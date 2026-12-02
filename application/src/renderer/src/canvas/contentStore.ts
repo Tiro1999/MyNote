@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { messageOf } from '@shared/errors'
-import { contentPath, resolves, useNotebookStore, type ContentRef } from '@renderer/notebook'
+import { contentPath, resolves, sameRef, useNotebookStore, type ContentRef } from '@renderer/notebook'
 import { flushWrites, hasUnsentWrites, readJson, writeJson } from '@renderer/storage'
 import { notify } from '@renderer/ui'
 import {
@@ -120,10 +120,6 @@ export const useContentStore = create<ContentState>((set, get) => {
     }
   }
 })
-
-function sameRef(a: ContentRef | null, b: ContentRef | null): boolean {
-  return a?.kind === b?.kind && a?.id === b?.id
-}
 
 // A load whose request number is no longer the latest belongs to an earlier selection
 async function load(ref: ContentRef, path: string, request: number): Promise<void> {

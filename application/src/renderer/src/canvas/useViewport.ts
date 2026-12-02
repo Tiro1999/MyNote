@@ -34,6 +34,7 @@ export interface ViewportControls {
   step(direction: 1 | -1): void
   reset(): void
   navigateTo(point: Point): void
+  show(view: Viewport): void
 }
 
 // Middle button, or the primary button with Alt
@@ -114,6 +115,7 @@ export function useViewport(): ViewportControls {
     (point: Point) => setViewport((last) => centerOn(last, point, size)),
     [size]
   )
+  const show = useCallback((view: Viewport) => setViewport(view), [])
 
-  return { ref, viewport, size, panHandlers, step, reset, navigateTo }
+  return { ref, viewport, size, panHandlers, step, reset, navigateTo, show }
 }

@@ -11,7 +11,8 @@ export const IPC = {
   xlsx: { importSheet: 'xlsx:importSheet' },
   settings: { get: 'settings:get', setAutoUpdate: 'settings:setAutoUpdate' },
   updates: { check: 'updates:check' },
-  links: { openFailed: 'links:openFailed' }
+  links: { openFailed: 'links:openFailed' },
+  clipboard: { writeText: 'clipboard:writeText' }
 } as const
 
 export interface FileFilter {
@@ -56,4 +57,5 @@ export interface MyNoteApi {
   settings: { get(): Promise<AppSettings>; setAutoUpdate(enabled: boolean): Promise<AppSettings> }
   updates: { check(): Promise<UpdateCheckStatus> }
   links: { onOpenFailed(callback: (url: string) => void): () => void }
+  clipboard: { writeText(text: string): Promise<void> }
 }

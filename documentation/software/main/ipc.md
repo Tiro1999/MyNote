@@ -16,6 +16,7 @@ Names are `namespace:camelCase`.
 | `settings` | `get` `setAutoUpdate` | app settings in the user-data folder ([updates](updates.md)) |
 | `updates` | `check` | manual update check |
 | `links` | `openFailed` | the only event main sends to the renderer: a link could not be opened |
+| `clipboard` | `writeText` | copies a text, e.g. an internal link; the renderer cannot use `navigator.clipboard`, because the session denies every permission |
 
 ## Handler wrapper
 
@@ -32,6 +33,7 @@ Everything from the renderer is untrusted and is checked in main before use. A w
 - `path`, `dir`, `text`, `defaultName`: strings.
 - `filters`: an array of `{ name: string, extensions: string[] }`.
 - `setAutoUpdate`: a boolean, else `autoUpdateEnabled must be a boolean`.
+- `clipboard.writeText`: a string of at most `MAX_CLIPBOARD_TEXT` (2048) characters, else `Invalid clipboard text`.
 
 ## Paths
 
@@ -47,6 +49,8 @@ Everything from the renderer is untrusted and is checked in main before use. A w
 ## External links
 
 `shared/links.ts` holds the allowlist (`http:`, `https:`, `mailto:`) and is applied in both processes. `isAllowedExternalUrl` also rejects any URL that contains a character at or below U+0020, DEL or a backslash anywhere, because the URL parser would silently drop or change such characters and the opened address would differ from the shown one.
+
+An internal link (`mynote://…`) is no external link: the renderer jumps to its target without a dialog and without a call to main ([navigation](../renderer/navigation/navigation.md)). Only the web links below reach main.
 
 1. The renderer normalizes and checks the address before it shows the confirmation dialog ([links](../renderer/editor/links.drawio.svg)).
 2. Main applies the same `isAllowedExternalUrl` again in the window-open handler (`main/window/externalLinks.ts`). The handler always answers `deny`, so the app never opens a second Electron window. An allowed URL goes to `shell.openExternal`; anything else is logged and dropped.

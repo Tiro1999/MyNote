@@ -1,3 +1,4 @@
+import { parseInternalLink, useNavigationStore } from '@renderer/navigation'
 import { notify } from '@renderer/ui'
 import { create } from 'zustand'
 import { allowedLinkUrl } from './allowedLinkUrl'
@@ -39,7 +40,13 @@ export const useLinkStore = create<LinkStore>((set, get) => ({
   pendingUrl: null,
   trustExternalLinks: readTrust(),
 
+  // An internal link stays in the app, so it jumps without the dialog
   requestOpen: (href) => {
+    const target = parseInternalLink(href)
+    if (target) {
+      void useNavigationStore.getState().jumpTo(target)
+      return
+    }
     const url = allowedLinkUrl(href)
     if (!url) {
       notifyBlocked()

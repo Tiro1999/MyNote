@@ -12,14 +12,15 @@ All in [`application/src/renderer/src/canvas`](../../../../application/src/rende
 
 | File | Role |
 |---|---|
-| `CanvasView.tsx` | one canvas: draws the text boxes at `translate(pan) scale(zoom)`, culls, creates a box on a double-click, shows the hint or the load error |
-| `TextBox.tsx` | one text box: TipTap editor, toolbar while focused, move, resize, delete |
-| `useViewport.ts` | pan and zoom state, the element size, wheel and pan gestures |
+| `CanvasView.tsx` | one canvas: draws the text boxes at `translate(pan) scale(zoom)`, culls, creates a box on a double-click, shows the hint or the load error, registers itself with the navigation store and carries out an arrival |
+| `TextBox.tsx` | one text box: TipTap editor, toolbar while focused, move, resize, delete, the text box menu on a right-click, the reveal frame |
+| `useViewport.ts` | pan and zoom state, the element size, wheel and pan gestures, `show(view)` |
+| `arrival.ts` | `arrivalAction`, the pure decision what an arrival does, `revealCenter`, the point a reveal centres on, and the type `Reveal` |
 | `ZoomControls.tsx`, `Minimap.tsx` | the − / + / Reset buttons; the 180 x 120 overview |
 | `geometry.ts` | pure coordinate maths without React |
 | `model.ts` | element types, `parsePageContent`, `newTextBox` |
 | `contentStore.ts` | `useContentStore`: open content, load, save ([content lifecycle](../notebook/content-lifecycle.drawio.svg)) |
-| `hooks.testing.ts` | test stand-in for React's `useRef` and `useState`, so tests can call `TextBox` and `Minimap` as plain functions |
+| `hooks.testing.ts` | test stand-in for React's `useRef`, `useState`, `useMemo`, `useCallback` and `useEffect` (`unmount()` runs the cleanups), so tests can call `TextBox`, `Minimap` and `CanvasView` as plain functions |
 
 ## Drag starts after 3 px
 
@@ -51,6 +52,27 @@ While a box is dragged or resized, `updateElement` changes the store so the box 
 ## Culling
 
 `CanvasView` mounts only the text boxes that meet the culling area (`CULL_MARGIN` = 0.5: the visible area grown by half its size on every side; touching counts) and the focused box wherever it is. Until the canvas has a measured size, all boxes are mounted. The minimap always uses all boxes.
+
+## Link targets: registration and arrival
+
+How the canvas takes part in a jump to an internal link and in the way back; the flow as a whole is in [navigation](../navigation/navigation.md).
+
+- **Registration.** While a page is open, `CanvasView` registers itself with the navigation store (`registerCanvas`): its content ref, `view()` (the current viewport, read from a ref that follows `viewport`) and `elements()` (the live elements of the content store, so unsaved edits count). The cleanup unregisters only this canvas, so a late cleanup cannot drop the next one.
+- **Arrival.** An effect runs `arrivalAction(arrival, page, boxes, size, zoom)`, which gives an action only when the arrival's page is the open one, its content is loaded and the canvas is measured.
+  - `reveal`: `navigateTo` centres the canvas on the target text box and keeps the zoom; for a heading link into a box taller than the view (height x zoom), `revealCenter` puts the box top `REVEAL_TOP_MARGIN` (24 px) below the view top instead, so a heading near the top is on screen; `CanvasView` hands `{ boxId, headingId, seq }` to that `TextBox` only (every other box gets `null`, so the memoised boxes do not render again).
+  - `restore`: `show(view)` sets the stored viewport.
+  - `missing` (the text box was deleted since the search): the toast "Heading not found." or "Text box not found.".
+  - Each ends with `settle(seq)`. A page that failed to load shows its error instead, so its arrival is settled without acting.
+- **Culling.** The target box may be culled until the canvas is centred. It mounts after `navigateTo`, and the effect of `TextBox` on `[editor, reveal]` calls `revealHeading` once its editor exists.
+- **Reveal frame.** A text box link (or a heading that is no longer in that box) puts an amber ring (`ring-2 ring-amber-400`) around an unfocused box; a focused box keeps its blue ring, so a link to the box you are typing in only centres it. `CanvasView` drops the reveal state after `REVEAL_MS` (1500 ms), so a box that is culled and mounted again later does not reveal twice.
+
+## Press guard
+
+`TextBox` keeps `focusFromPress`: true from any press on the box until its editor blurs.
+
+- **Why.** A press on an unfocused box focuses its editor on `mousedown`. If that focus showed the toolbar at once, the text would move down by a toolbar height before the mouse button comes up, so a click on a link or a live-block entry would land elsewhere. On Windows `contextmenu` fires after `mouseup`, so the right-click would read the moved layout and pick the wrong caret or heading.
+- **Rule.** While `focusFromPress` is set, the editor's `focus` event does nothing: the click (`onClick`) or the context menu focuses the box. Every later focus (the hyperlink menu gives it back, Tab, the table menu) calls `onFocus(id)`, so the box shows its toolbar and frame again.
+- **Right-click.** `handleContextMenu` ignores a `contextmenu` that comes from a portal drawn over the editor (the slash menu). Otherwise it focuses the box and, unless the table already handled the event (`defaultPrevented`) or the editor or the page is missing, opens the text box menu (`openTextBoxMenu`) with the page and the box id.
 
 ## Elements
 

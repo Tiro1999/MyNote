@@ -1,7 +1,10 @@
+import { createElement, type ReactElement } from 'react'
+import { renderToString } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clampToViewport,
   closeContextMenu,
+  MenuEntry,
   openContextMenu,
   useContextMenuStore,
   type ContextMenuItem
@@ -44,5 +47,34 @@ describe('context menu', () => {
     openContextMenu(10, 20, [rename])
     closeContextMenu()
     expect(useContextMenuStore.getState().menu).toBeNull()
+  })
+})
+
+describe('MenuEntry', () => {
+  it('shows the shortcut of an entry next to its label, in grey', () => {
+    const html = renderToString(
+      createElement(MenuEntry, { item: { label: 'Hyperlink…', shortcut: 'Ctrl+K', onSelect: vi.fn() } })
+    )
+    expect(html).toContain('Hyperlink…')
+    expect(html).toMatch(/<span class="[^"]*text-gray-400[^"]*">Ctrl\+K<\/span>/)
+  })
+
+  it('shows no shortcut span for an entry without one', () => {
+    expect(
+      renderToString(createElement(MenuEntry, { item: { label: 'Rename', onSelect: vi.fn() } }))
+    ).not.toContain('text-gray-400')
+  })
+
+  it('closes the menu before it runs the action, so the action may open the next one', () => {
+    let menuDuringSelect: unknown = 'not selected'
+    const onSelect = vi.fn(() => {
+      menuDuringSelect = useContextMenuStore.getState().menu
+    })
+    const item: ContextMenuItem = { label: 'Rename', onSelect }
+    openContextMenu(10, 20, [item])
+    const button = MenuEntry({ item }) as ReactElement<{ onClick(): void }>
+    button.props.onClick()
+    expect(menuDuringSelect).toBeNull()
+    expect(onSelect).toHaveBeenCalledOnce()
   })
 })

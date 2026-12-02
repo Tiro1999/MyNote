@@ -12,10 +12,11 @@ const MODULES = {
   storage: [],
   settings: ['storage', 'ui'],
   notebook: ['storage', 'ui'],
-  editor: ['notebook', 'storage', 'ui'],
-  canvas: ['editor', 'notebook', 'storage', 'ui'],
+  navigation: ['notebook', 'storage', 'ui'],
+  editor: ['navigation', 'notebook', 'storage', 'ui'],
+  canvas: ['editor', 'navigation', 'notebook', 'storage', 'ui'],
   finance: ['editor', 'notebook', 'storage', 'ui'],
-  app: ['canvas', 'editor', 'finance', 'notebook', 'settings', 'storage', 'ui']
+  app: ['canvas', 'editor', 'finance', 'navigation', 'notebook', 'settings', 'storage', 'ui']
 }
 const MODULE_NAMES = Object.keys(MODULES).sort()
 
@@ -24,6 +25,7 @@ const WINDOW_API_ALLOWED = [
   'src/renderer/src/storage/**',
   'src/renderer/src/settings/**',
   'src/renderer/src/editor/links/openFailed.ts',
+  'src/renderer/src/editor/links/clipboard.ts',
   'src/renderer/src/finance/transfer/**',
   '**/*.test.{ts,tsx}',
   '**/*.testing.ts'

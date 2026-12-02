@@ -7,6 +7,7 @@ import {
   addSubpage,
   contentDir,
   contentPath,
+  contentRefs,
   findPage,
   findSection,
   getPageTreeChildren,
@@ -14,6 +15,7 @@ import {
   removePage,
   removeSection,
   resolves,
+  sameRef,
   updatePage,
   updateSection
 } from './tree'
@@ -69,6 +71,53 @@ describe('resolves', () => {
     expect(resolves(fixture(), { kind: 'section', id: 's1' })).toBe(true)
     expect(resolves(fixture(), { kind: 'page', id: 's1' })).toBe(false)
     expect(resolves(removePage(fixture(), 'p1'), { kind: 'page', id: 'p2' })).toBe(false)
+  })
+})
+
+describe('sameRef', () => {
+  it('compares kind and id, and two nulls are the same', () => {
+    expect(sameRef({ kind: 'page', id: 'p1' }, { kind: 'page', id: 'p1' })).toBe(true)
+    expect(sameRef({ kind: 'page', id: 'p1' }, { kind: 'page', id: 'p2' })).toBe(false)
+    expect(sameRef({ kind: 'page', id: 's1' }, { kind: 'section', id: 's1' })).toBe(false)
+    expect(sameRef({ kind: 'page', id: 'p1' }, null)).toBe(false)
+    expect(sameRef(null, { kind: 'page', id: 'p1' })).toBe(false)
+    expect(sameRef(null, null)).toBe(true)
+  })
+})
+
+describe('contentRefs', () => {
+  // nb1/s1 with p1 (subpage p1a) and p2, nb2/s2 without pages
+  const fixtureNotebooks: Notebook[] = [
+    {
+      id: 'nb1',
+      name: 'Work',
+      color: '#0078D4',
+      sections: [
+        {
+          id: 's1',
+          notebookId: 'nb1',
+          name: 'Projects',
+          color: '#E3008C',
+          pages: [page('p1', [page('p1a')]), page('p2')]
+        }
+      ]
+    },
+    {
+      id: 'nb2',
+      name: 'Home',
+      color: '#107C10',
+      sections: [{ id: 's2', notebookId: 'nb2', name: 'Ideas', color: '#FFB900', pages: [] }]
+    }
+  ]
+
+  it('lists every chapter note and page in sidebar order', () => {
+    expect(contentRefs(fixtureNotebooks)).toEqual([
+      { kind: 'section', id: 's1' },
+      { kind: 'page', id: 'p1' },
+      { kind: 'page', id: 'p1a' },
+      { kind: 'page', id: 'p2' },
+      { kind: 'section', id: 's2' }
+    ])
   })
 })
 
