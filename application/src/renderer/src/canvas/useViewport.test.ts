@@ -1,6 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_VIEWPORT } from './geometry'
-import { isPanGesture, wheelUpdate } from './useViewport'
+import { hooks } from './hooks.testing'
+import { isPanGesture, useViewport, wheelUpdate } from './useViewport'
+
+vi.mock('react', async (importOriginal) => {
+  const { hooks: shim } = await import('./hooks.testing')
+  return {
+    ...(await importOriginal<typeof import('react')>()),
+    useRef: (value: unknown) => shim.useRef(value),
+    useState: (value: unknown) => shim.useState(value),
+    useEffect: (effect: Parameters<typeof shim.useEffect>[0], deps?: unknown[]) => shim.useEffect(effect, deps),
+    useCallback: (callback: unknown, deps: unknown[]) => shim.useCallback(callback, deps)
+  }
+})
 
 vi.mock('@renderer/ui', () => ({ usePointerDrag: () => () => {} }))
 
@@ -20,7 +32,10 @@ function wheel(overrides: Partial<Wheel> = {}): Wheel {
   return { target: onCanvas, ctrlKey: false, metaKey: false, deltaX: 0, deltaY: 0, ...overrides }
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  hooks.reset()
+})
 
 describe('isPanGesture', () => {
   it('is a middle press, or the primary button with Alt', () => {
@@ -63,5 +78,16 @@ describe('wheelUpdate', () => {
   it('treats a target that is no element as the canvas', () => {
     vi.stubGlobal('Element', FakeElement)
     expect(wheelUpdate(wheel({ target: null, deltaY: 10 }))).not.toBeNull()
+  })
+})
+
+describe('useViewport', () => {
+  it('starts at the default view', () => {
+    expect(hooks.render(useViewport, undefined).viewport).toEqual(DEFAULT_VIEWPORT)
+  })
+
+  it('shows a given view', () => {
+    hooks.render(useViewport, undefined).show({ panX: 5, panY: 6, zoom: 2 })
+    expect(hooks.render(useViewport, undefined).viewport).toEqual({ panX: 5, panY: 6, zoom: 2 })
   })
 })

@@ -1,11 +1,13 @@
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ContentRef } from '@renderer/notebook'
 import CanvasView from './CanvasView'
 import type { CanvasElement, PageContent } from './model'
 
 const { store } = vi.hoisted(() => ({
   store: {
+    ref: null as ContentRef | null,
     content: null as PageContent | null,
     error: null as string | null,
     addElement: () => {},
@@ -21,10 +23,20 @@ vi.mock('./contentStore', () => ({
 
 vi.mock('./TextBox', async () => {
   const { createElement: h } = await import('react')
-  return { default: (props: { element: { id: string } }) => h('i', { 'data-box': props.element.id }) }
+  return {
+    default: (props: { element: { id: string }; page: ContentRef | null }) =>
+      h('i', { 'data-box': props.element.id, 'data-page': props.page ? `${props.page.kind}:${props.page.id}` : '' })
+  }
 })
 
-vi.mock('@renderer/ui', () => ({ usePointerDrag: () => () => {} }))
+vi.mock('@renderer/ui', () => ({ notify: vi.fn(), usePointerDrag: () => () => {} }))
+vi.mock('@renderer/editor', () => ({ REVEAL_MS: 1500 }))
+
+vi.mock('@renderer/navigation', () => ({
+  registerCanvas: () => () => {},
+  useNavigationStore: (selector: (state: { arrival: null; settle(): void }) => unknown) =>
+    selector({ arrival: null, settle: () => {} })
+}))
 
 const HINT = 'Double-click anywhere to add a text box'
 
@@ -47,6 +59,7 @@ function render(): string {
 }
 
 beforeEach(() => {
+  store.ref = null
   store.content = null
   store.error = null
 })
@@ -57,6 +70,12 @@ describe('CanvasView', () => {
     const html = render()
     expect(html).toContain('data-box="b1"')
     expect(html).toContain('100%')
+  })
+
+  it('gives each text box the open page, for the links it copies', () => {
+    store.ref = { kind: 'section', id: 's1' }
+    store.content = { pageId: 's1', elements: [box] }
+    expect(render()).toContain('data-page="section:s1"')
   })
 
   it('does not draw an element of another type', () => {

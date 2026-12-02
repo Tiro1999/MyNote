@@ -31,7 +31,7 @@ const node = (type: string, attrs?: Attrs, ...content: JSONContent[]): JSONConte
 const paragraph = (...content: JSONContent[]): JSONContent =>
   node('paragraph', { textAlign: null }, ...content)
 const heading = (level: number, ...content: JSONContent[]): JSONContent =>
-  node('heading', { level, textAlign: null }, ...content)
+  node('heading', { level, textAlign: null, id: null }, ...content)
 const cell = (
   type: 'tableCell' | 'tableHeader',
   value: string,
@@ -63,11 +63,7 @@ const templateLink = (kind: string): JSONContent =>
   node('templateLink', { kind, targetId: 'target-1', label: 'Other' })
 const pageHierarchy = (kind: string): JSONContent =>
   node('pageHierarchyBlock', { kind, targetId: 'target-1' })
-const headingWithLegacyId = node(
-  'heading',
-  { level: 2, textAlign: null, id: 'h-legacy' },
-  text('Two')
-)
+const headingWithId = node('heading', { level: 2, textAlign: null, id: 'h1' }, text('Two'))
 
 const fixtures: Record<string, JSONContent> = {
   'bold, italic, underline, strike and a link': doc(
@@ -88,10 +84,18 @@ const fixtures: Record<string, JSONContent> = {
   ),
   'text alignment on a paragraph and a heading': doc(
     node('paragraph', { textAlign: 'center' }, text('centered')),
-    node('heading', { level: 2, textAlign: 'right' }, text('right'))
+    node('heading', { level: 2, textAlign: 'right', id: null }, text('right'))
   ),
   'headings 1 to 6': doc(
     ...[1, 2, 3, 4, 5, 6].map((level) => heading(level, text(`Heading ${level}`)))
+  ),
+  'a heading with an id': doc(headingWithId),
+  'links to a heading and to a text box': doc(
+    paragraph(
+      text('heading', link({ href: 'mynote://heading/h1?page=page:p1&box=b1' })),
+      text(' and '),
+      text('box', link({ href: 'mynote://box/b1?page=section:s1' }))
+    )
   ),
   'bullet and ordered lists': doc(
     node('bulletList', undefined, node('listItem', undefined, paragraph(text('a')))),
@@ -166,10 +170,8 @@ describe.each(Object.entries(featureSets))('schema with %s', (_name, features) =
     ])
   })
 
-  it('drops the legacy heading id and keeps the level, the alignment and the text', () => {
-    const loaded = load(doc(headingWithLegacyId))
-    expect(loaded).toEqual(doc(heading(2, text('Two'))))
-    expect(loaded.content?.[0].attrs).not.toHaveProperty('id')
+  it('keeps a heading id', () => {
+    expect(load(doc(headingWithId))).toEqual(doc(headingWithId))
   })
 
   it('fills the attributes a document written without them is missing', () => {

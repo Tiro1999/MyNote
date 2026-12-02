@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { LinkConfirmDialog, onLinkOpenFailed } from '@renderer/editor'
+import { HyperlinkMenuHost, LinkConfirmDialog, onLinkOpenFailed } from '@renderer/editor'
 import { Sidebar, WelcomeScreen, useNotebookStore } from '@renderer/notebook'
 import { SettingsButton, ThemeToggle } from '@renderer/settings'
 import { ContextMenuHost, Toaster, notify } from '@renderer/ui'
@@ -34,6 +34,7 @@ export default function App(): React.JSX.Element {
         <WelcomeScreen actions={actions} />
       )}
       <LinkConfirmDialog />
+      <HyperlinkMenuHost />
       <ContextMenuHost />
       <Toaster />
     </>
