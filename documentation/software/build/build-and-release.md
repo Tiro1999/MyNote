@@ -100,11 +100,13 @@ Rule: a module that is imported only for its side effects must be a CSS file, or
 
 [`electron-builder.ts`](../../../application/electron-builder.ts) packages `out/**` into `application/dist/` with the app id `APP_ID` (`io.github.tiro1999.mynote`).
 
-| OS | Target | Architecture | Note |
-|---|---|---|---|
-| Windows | NSIS installer `.exe` | x64 | assisted wizard: install folder and per-user (default) or per-machine |
-| macOS | `.dmg` | x64, arm64 | no zip target |
-| Linux | `.AppImage` | x64 | |
+| OS | Target | File (version 0.3.0) | Architecture | Note |
+|---|---|---|---|---|
+| Windows | NSIS installer | `MyNote-Setup-0.3.0.exe` | x64 | assisted wizard: install folder and per-user (default) or per-machine |
+| macOS | disk image | `MyNote-0.3.0-x64.dmg`, `MyNote-0.3.0-arm64.dmg` | x64, arm64 | no zip target |
+| Linux | AppImage | `MyNote-0.3.0.AppImage` | x64 | |
+
+The names are set with `artifactName` in `electron-builder.ts` and contain no spaces, so the only dots are those of the version and the extension. A space would break the in-app update: electron-builder writes the name with dashes into `latest.yml`, but the release workflow uploads the local file and GitHub turns spaces into dots, so the updater asks for a file the release does not hold (v0.3.0 was released this way: its Windows installer and blockmap only update in the app once they carry the dashed names `MyNote-Setup-0.3.0.exe` and `MyNote-Setup-0.3.0.exe.blockmap`). `main/updates/artifactNames.test.ts` keeps the names GitHub-safe. The release workflow puts a short download table (which file for which platform) at the top of the draft release notes.
 
 `npm run dist:win`, `dist:mac` and `dist:linux` build one platform; all run `npm run build` first and `--publish never`.
 

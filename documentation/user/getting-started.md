@@ -8,9 +8,9 @@ Download the latest release from the [Releases](https://github.com/Tiro1999/MyNo
 
 | Platform | File |
 |----------|------|
-| Windows  | `.exe` installer |
-| macOS    | `.dmg` (one for Intel, one for Apple silicon) |
-| Linux    | `.AppImage` |
+| Windows  | `MyNote-Setup-<version>.exe` installer |
+| macOS    | `MyNote-<version>-arm64.dmg` (Apple silicon) or `MyNote-<version>-x64.dmg` (Intel) |
+| Linux    | `MyNote-<version>.AppImage` |
 
 ### Windows
 Run the installer. It is a wizard: choose the install folder and whether to install only for you (the default, no administrator rights needed) or for all users.

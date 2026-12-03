@@ -29,7 +29,11 @@ const config: Configuration = {
     target: [{ target: 'AppImage', arch: ['x64'] }],
     category: 'Office'
   },
+  // No spaces: GitHub would turn them into dots and latest.yml would point to a missing file
+  dmg: { artifactName: '${productName}-${version}-${arch}.${ext}' },
+  appImage: { artifactName: '${productName}-${version}.${ext}' },
   nsis: {
+    artifactName: '${productName}-Setup-${version}.${ext}',
     oneClick: false,
     perMachine: false,
     allowToChangeInstallationDirectory: true

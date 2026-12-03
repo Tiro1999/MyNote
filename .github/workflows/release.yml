@@ -143,11 +143,32 @@ jobs:
         with:
           path: artifacts
 
+      # Tells users which file to download; GitHub appends the generated notes; see documentation/software/build/build-and-release.md
+      - name: Write download notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          {
+            echo "## Download"
+            echo ""
+            echo "| Platform | File | Install |"
+            echo "|---|---|---|"
+            echo "| Windows (x64) | \`MyNote-Setup-$VERSION.exe\` | run it and follow the installer; later versions update in the app |"
+            echo "| macOS, Apple silicon (M1 and later) | \`MyNote-$VERSION-arm64.dmg\` | open it and drag MyNote into Applications |"
+            echo "| macOS, Intel | \`MyNote-$VERSION-x64.dmg\` | open it and drag MyNote into Applications |"
+            echo "| Linux (x64) | \`MyNote-$VERSION.AppImage\` | \`chmod +x\` the file, then run it; later versions update in the app |"
+            echo ""
+            echo "All other files are for the in-app updater (\`latest*.yml\`, \`*.blockmap\`) or for audits (\`sbom-*.cdx.json\`, \`runtime-versions-*.txt\`); you don't need to download them. macOS has no in-app update yet: download each new \`.dmg\` here."
+            echo ""
+          } > release-notes.md
+
       - name: Create GitHub Release (draft)
         uses: softprops/action-gh-release@v3
         with:
           name: MyNote ${{ github.ref_name }}
           draft: true
+          body_path: release-notes.md
           generate_release_notes: true
           files: |
             artifacts/installer-*/**
