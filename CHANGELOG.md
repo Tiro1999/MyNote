@@ -4,6 +4,13 @@
 
 ---
 
+v0.3.1
+
+- Adjust CI release draft filenames 
+- Auto Update fix
+
+---
+
 v0.3.0
 
 - Add Headline links
