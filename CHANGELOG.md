@@ -4,6 +4,23 @@
 
 ---
 
+v0.3.2
+
+- electron → v45.x (upgrade)
+- vite → ^8.0.0 (critical RCE fix)
+- electron-builder → ^26.18.0 (latest stable 26.x)
+- electron-updater → 6.8.12 (latest 6.x)
+- @vitejs/plugin-react → ^6 (required for vite 8 peer deps)
+- electron-vite → ^6 (required for vite 8 peer deps)
+- tsconfig.node.json: "moduleResolution": "bundler" add
+- tsconfig.web.json: "moduleResolution": "bundler" add
+- vitest.config.ts: esbuild.jsx replaced with @vitejs/plugin-react 
+- package.json: devEngines removed
+- engines.npm: >=11.0.0 → >=12.0.0
+- pin-npm/action.yml: Fallback to engines.npm 
+
+---
+
 v0.3.1
 
 - Adjust CI release draft filenames 
