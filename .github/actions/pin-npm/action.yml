@@ -1,5 +1,5 @@
 name: Pin npm
-description: Installs the npm that devEngines.packageManager in application/package.json pins; see documentation/software/build/build-and-release.md
+description: Installs the pinned npm version (from devEngines.packageManager.version or engines.npm fallback); see documentation/software/build/build-and-release.md
 
 runs:
   using: composite
@@ -7,9 +7,15 @@ runs:
     - name: Install pinned npm
       shell: bash
       run: |
-        VERSION=$(node -p "require('./application/package.json').devEngines?.packageManager?.version ?? ''")
+        # Prefer devEngines.packageManager.version; fall back to engines.npm minimum
+        VERSION=$(node -p "
+          const p = require('./application/package.json');
+          (p.devEngines?.packageManager?.version)
+            || (p.engines?.npm && p.engines.npm.match(/\d+\.\d+\.\d+/)?.[0])
+            || ''
+        ")
         if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "::error::devEngines.packageManager.version in application/package.json must be an exact version, got '$VERSION'"
+          echo "::error::Could not determine npm version from application/package.json"
           exit 1
         fi
         npm install -g "npm@$VERSION"
